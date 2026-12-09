@@ -484,7 +484,7 @@ if __name__ == "__main__":
             (r"/debug/protection", ProtectionStatusHandler),
             (r"/", IndexRedirectHandler),
         ],
-        check_unused_sessions=2000,
-        unused_session_lifetime=5000,
+        check_unused_sessions_milliseconds=2000,
+        unused_session_lifetime_milliseconds=5000,
         show=False,
     )
