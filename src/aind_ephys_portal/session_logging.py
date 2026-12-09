@@ -485,9 +485,10 @@ class MultiSessionTee(io.TextIOBase):
 
         # Write to session log file (from curdoc)
         path = _get_current_log_path()
-        if path is not None and path.exists():
+        if path is not None:
             try:
-                with open(path, "a") as f:
+                # no O_CREAT: never recreate the log of a session removed meanwhile
+                with os.fdopen(os.open(path, os.O_WRONLY | os.O_APPEND), "a") as f:
                     f.write(data)
             except Exception:
                 pass

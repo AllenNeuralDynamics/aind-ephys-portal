@@ -222,6 +222,8 @@ class EphysGuiView(param.Parameterized):
         self.analyzer = None
         self._init_cb = None
         self._pending_curation = None
+        # set by cleanup(): the session can be destroyed while _initialize runs on a worker thread
+        self._closed = False
 
         self.spinner = pn.indicators.LoadingSpinner(value=True, sizing_mode="stretch_width")
         self.log_output = pn.widgets.TextAreaInput(value="", sizing_mode="stretch_both")
@@ -500,6 +502,17 @@ class EphysGuiView(param.Parameterized):
         return stream_name
 
     def _initialize(self):
+        try:
+            self._initialize_session()
+        finally:
+            if self._closed:
+                # cleanup() already ran while loading: release what was loaded after it
+                print("Session closed during initialization: releasing loaded resources.")
+                self.cleanup(defer_gc=False)
+
+    def _initialize_session(self):
+        if self._closed:
+            return
         self.layout[1] = self.loading_banner
         self.log_output.value = ""
 
@@ -555,7 +568,7 @@ class EphysGuiView(param.Parameterized):
 
             if error is not None:
                 print(f"Error during initialization: {error}")
-                if len(self.layout) > 1:
+                if self.layout is not None and len(self.layout) > 1:
                     self.layout[1] = pn.pane.Markdown(
                         f"⚠️ Error during initialization: {error}", sizing_mode="stretch_both"
                     )
@@ -674,8 +687,9 @@ class EphysGuiView(param.Parameterized):
         else:
             return pn.pane.Markdown(help_txt, sizing_mode="stretch_both")
 
-    def cleanup(self):
+    def cleanup(self, defer_gc=True):
         """Release resources when the session is closed."""
+        self._closed = True
         print("Cleaning up Ephys GUI resources...")
         initial_mem = psutil.virtual_memory()
         total_ram = initial_mem.total / (1024**3)
@@ -883,34 +897,28 @@ class EphysGuiView(param.Parameterized):
         # 6) Defer gc + malloc_trim until after the Bokeh document has finished
         #    releasing its own model references (Document._all_models is cleared
         #    after on_session_destroyed callbacks return, so gc.collect() here
-        #    would be premature).
-        try:
-            from tornado.ioloop import IOLoop
-
-            def _deferred_gc():
-                gc.collect()
-                gc.collect()
-                if _FSSPEC_DROP_INSTANCE_CACHE:
-                    _clear_fsspec_instance_caches()
-                    gc.collect()
-                _malloc_trim()
-                final_mem = psutil.virtual_memory()
-                used = final_mem.used / (1024**3)
-                print(f"\nRAM Usage after deferred cleanup: {used:.2f} / {total_ram:.2f} GB\n")
-
-            IOLoop.current().call_later(2.0, _deferred_gc)
-            print("Deferred GC scheduled.")
-        except Exception:
-            # Fallback: run immediately if IOLoop is unavailable
+        #    would be premature). Not deferred when called from the init worker
+        #    thread after the session is gone: that thread has no running IOLoop.
+        def _gc_and_trim():
             gc.collect()
             gc.collect()
             if _FSSPEC_DROP_INSTANCE_CACHE:
                 _clear_fsspec_instance_caches()
                 gc.collect()
             _malloc_trim()
-            final_mem = psutil.virtual_memory()
-            used = final_mem.used / (1024**3)
+            used = psutil.virtual_memory().used / (1024**3)
             print(f"\nRAM Usage after cleanup: {used:.2f} / {total_ram:.2f} GB\n")
+
+        if defer_gc:
+            try:
+                from tornado.ioloop import IOLoop
+
+                IOLoop.current().call_later(2.0, _gc_and_trim)
+                print("Deferred GC scheduled.")
+                return
+            except Exception:
+                pass  # IOLoop unavailable: run immediately
+        _gc_and_trim()
 
     def panel(self):
         """Return the panel layout"""

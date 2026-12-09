@@ -108,7 +108,7 @@ class EphysComparisonGuiView(EphysGuiView):
         self.sigui_win = win
         return win.main_layout
 
-    def cleanup(self):
+    def cleanup(self, defer_gc=True):
         # the comparison controller holds a few more references than the single analyzer one
         controller = getattr(getattr(self, "sigui_win", None), "controller", None)
         if controller is not None:
@@ -141,4 +141,4 @@ class EphysComparisonGuiView(EphysGuiView):
                 print(f"Warning: could not close zarr store of analyzer 2: {e}")
             self.analyzer2 = None
 
-        super().cleanup()
+        super().cleanup(defer_gc=defer_gc)
