@@ -14,7 +14,10 @@ RUN pip install --upgrade pip setuptools wheel
 RUN pip install .
 
 # Install
-RUN pip install spikeinterface==0.105.4 spikeinterface-gui==0.15.0 wavpack-numcodecs==0.3.2
+RUN pip install spikeinterface==0.105.4 spikeinterface-gui==0.15.0 wavpack-numcodecs==0.3.3
+
+# Install SIGUI from main to get Upload button
+RUN pip install git+https://github.com/SpikeInterface/spikeinterface-gui@3f68a2e89fb29fdbe83e9bcb87e8d8012c6f9ea3
 
 # Pin scikit-learn AFTER spikeinterface installs so we override whatever the
 # transitive resolver picked. Match the version that analyzers in our pipeline
